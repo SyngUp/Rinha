@@ -1,0 +1,11 @@
+# build artifacts (dist/ is published as GitHub Release assets, not committed)
+build/
+dist/
+*.egg-info/
+
+# python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
