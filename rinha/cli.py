@@ -24,9 +24,9 @@ def _add_identity_args(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument(
         "-a",
-        "--android-id",
+        "--key1-salt",
         default=None,
-        help="8-byte Android ID of the source device (16 hex characters)",
+        help="8-byte KEY1 salt of the source device (16 hex characters)",
     )
     parser.add_argument(
         "--cert",
@@ -41,7 +41,7 @@ def _add_identity_args(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--key1",
         default=None,
-        help="16-byte hex KEY1 (bypasses device-id / android-id / cert derivation)",
+        help="16-byte hex KEY1 (bypasses device-id / key1-salt / cert derivation)",
     )
     parser.add_argument(
         "--no-strict",
@@ -60,7 +60,7 @@ def _cmd_extract(args: argparse.Namespace) -> int:
     res = extract(
         _read_ck_arg(args.content_key),
         device_id=args.device_id,
-        android_id=args.android_id,
+        key1_salt=args.key1_salt,
         cert_part2=args.cert_oid,
         cert_path=args.cert,
         key1=args.key1,
@@ -108,7 +108,7 @@ def _cmd_decrypt(args: argparse.Namespace) -> int:
         res = extract(
             _read_ck_arg(args.content_key),
             device_id=args.device_id,
-            android_id=args.android_id,
+            key1_salt=args.key1_salt,
             cert_part2=args.cert_oid,
             cert_path=args.cert,
             key1=args.key1,

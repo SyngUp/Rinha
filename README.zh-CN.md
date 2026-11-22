@@ -20,9 +20,9 @@ python3 -m pip install dist/rinha-1.0.0-py3-none-any.whl
 
 ```bash
 rinha prefetch                       # 预取（P000000000）分段使用的 key/IV
-rinha extract <contentKey> -d <device_id> -a <android_id>
-rinha extract <contentKey> -d <device_id> -a <android_id> --json
-rinha decrypt in.bin out.bin -k <contentKey> -d <device_id> -a <android_id>
+rinha extract <contentKey> -d <device_id> -a <key1_salt>
+rinha extract <contentKey> -d <device_id> -a <key1_salt> --json
+rinha decrypt in.bin out.bin -k <contentKey> -d <device_id> -a <key1_salt>
 rinha decrypt in.bin out.bin --prefetch
 ```
 
@@ -48,7 +48,7 @@ sel     : 5
 ```python
 from rinha import extract
 
-res = extract(blob, device_id=device_id, android_id=android_id)
+res = extract(blob, device_id=device_id, key1_salt=key1_salt)
 print(res.key_hex, res.iv_hex, res.kind, res.skd_uri, res.sel, res.verified)
 ```
 
@@ -81,7 +81,7 @@ tools/decrypt.py       独立的 fMP4 SAMPLE-AES 样本解密器
 | 报错 | 原因 | 处理 |
 | --- | --- | --- |
 | `IdentityError: device identity required` | 缺少 `-d` 或 `-a` | 两个都补齐 |
-| `IdentityError: android_id must be 8 bytes` | 长度不对 | 传 16 位十六进制 |
+| `IdentityError: key1_salt must be 8 bytes` | 长度不对 | 传 16 位十六进制 |
 | `ContentKeyError` | 魔数或长度不符 | `00 05` 开头，452 或 468 字节 |
 | `UnwrapError` | 结构校验未通过 | 设备身份不匹配，或数据被截断 |
 | 警告 + `verified: False` | 468 字节预取形式无法用该身份解包 | 预期降级为预取常量 |

@@ -20,9 +20,9 @@ python3 -m pip install dist/rinha-1.0.0-py3-none-any.whl
 
 ```bash
 rinha prefetch                       # key/IV for prefetch (P000000000) segments
-rinha extract <contentKey> -d <device_id> -a <android_id>
-rinha extract <contentKey> -d <device_id> -a <android_id> --json
-rinha decrypt in.bin out.bin -k <contentKey> -d <device_id> -a <android_id>
+rinha extract <contentKey> -d <device_id> -a <key1_salt>
+rinha extract <contentKey> -d <device_id> -a <key1_salt> --json
+rinha decrypt in.bin out.bin -k <contentKey> -d <device_id> -a <key1_salt>
 rinha decrypt in.bin out.bin --prefetch
 ```
 
@@ -50,7 +50,7 @@ sel     : 5
 ```python
 from rinha import extract
 
-res = extract(blob, device_id=device_id, android_id=android_id)
+res = extract(blob, device_id=device_id, key1_salt=key1_salt)
 print(res.key_hex, res.iv_hex, res.kind, res.skd_uri, res.sel, res.verified)
 ```
 
@@ -84,7 +84,7 @@ The script takes the derived 32-hex AES key via `--content-key` and needs
 | Message | Cause | Fix |
 | --- | --- | --- |
 | `IdentityError: device identity required` | `-d` or `-a` missing | pass both |
-| `IdentityError: android_id must be 8 bytes` | wrong length | 16 hex characters |
+| `IdentityError: key1_salt must be 8 bytes` | wrong length | 16 hex characters |
 | `ContentKeyError` | bad magic or length | `00 05` prefix, 452 or 468 bytes |
 | `UnwrapError` | structure check failed | identity mismatch or truncated input |
 | warning, `verified: False` | 468-byte prefetch form not unwrappable with this identity | expected fallback to the prefetch constants |

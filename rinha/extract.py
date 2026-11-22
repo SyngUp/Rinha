@@ -100,7 +100,7 @@ def extract(
     content_key,
     *,
     device_id: str | bytes | None = None,
-    android_id: str | bytes | None = None,
+    key1_salt: str | bytes | None = None,
     cert_part2: str | bytes | None = None,
     cert_path: str | os.PathLike[str] | None = None,
     identity: DeviceIdentity | None = None,
@@ -124,7 +124,7 @@ def extract(
     else:
         ident = identity or DeviceIdentity.load(
             device_id=device_id,
-            android_id=android_id,
+            key1_salt=key1_salt,
             cert_part2=cert_part2,
             cert_path=cert_path,
         )
