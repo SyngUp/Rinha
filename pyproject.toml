@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "rinha"
-version = "1.1.0"
+version = "1.4.0"
 description = "Direct AES-128-CBC key and IV extractor from contentKey and device identity"
 readme = "README.md"
 requires-python = ">=3.9"
@@ -20,7 +20,7 @@ classifiers = [
 rinha = "rinha.cli:main"
 
 [tool.setuptools]
-packages = ["rinha"]
+packages = ["rinha", "rinha.classic"]
 
 [tool.setuptools.package-data]
-rinha = ["data/*.zlib"]
+rinha = ["data/*"]

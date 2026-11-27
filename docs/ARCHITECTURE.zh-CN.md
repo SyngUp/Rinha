@@ -6,6 +6,7 @@
 | --- | --- |
 | 输入 | contentKey（452 字节内容密钥，或 468 字节预取形式） |
 | 输入 | 源设备身份：`device_id`（8..80 字节）、`key1_salt`（8 字节，KEY1 SHA-1 输入的第 17..24 字节；在 libCoreLSKD.so 中是构建期常量）；可选证书载荷（20 字节） |
+| 输入 | Classic 轨：`sinf2.der`（`04 10` IV 块 + `05000002` 载荷块） |
 | 产出 | 16 字节 AES-128 密钥、16 字节 IV、`skd://` key URI、选择子 `sel`、是否通过校验 |
 
 ## 2. 模块划分
@@ -19,9 +20,13 @@
 | `rinha/constants.py` | 固定常量、预取常量，以及 8 x 256 字节的选择子映射表 `FINAL_LUT` |
 | `rinha/aes.py` | 纯 Python AES-128：单块加密与 CBC 解密 |
 | `rinha/extract.py` | 流程编排，产出 `KeyResult` |
-| `rinha/cli.py` | 命令行接口（`extract` / `prefetch` / `decrypt`） |
+| `rinha/cli.py` | 命令行接口（`extract` / `prefetch` / `decrypt` / `classic key`） |
+| `rinha/classic/` | Classic 轨密钥推导：`audio.py`（音频轨）、`video.py`（d98 代数闭环）、`video_vm.py`（字节码 VM）、`vm_gen.py`（音频核心的直写 Python，248 个基本块，默认路径）、`vm_bc.py`（101 处理器的字节码级解释器，可选）、`vm.py`（内存模型与 x86 解释器，作对照）、`text.py` + `vm3_gen.py`（字幕轨 VM #3 的直线核）、`decode.py`（RK88 解码）、`dispatch.py`（subPlaybackDispatch 批量推导）、`tracks.py`（统一入口） |
 | `rinha/data/tables.zlib` | 整数核使用的压缩查找表 |
+| `rinha/data/r5_*` | 音频 VM 的 x86 指令 IR、数据镜像与寄存器初值 |
+| `rinha/data/r54_*` | 视频 VM 的字节码、两段 rodata 与寄存器初值 |
 | `tools/decrypt.py` | 独立的 fMP4 样本解密脚本，不参与包导入 |
+| `tools/decrypt_classic.py` | 独立的 Classic 轨解密脚本，不参与包导入 |
 
 ## 3. 数据流
 
@@ -118,7 +123,66 @@ key[i] = FINAL_LUT[sel][byte_i]   (i = 0..15)
 | `variant` | contentKey 的封装变体标记 |
 | `verified` | 是否通过解包与结构校验 |
 
-## 6. 失败与降级语义
+## 6. Classic（sinf/sinf2）轨
+
+Classic 轨不经过 contentKey，密钥直接由曲目元数据里的 `sinf2.der` 推出。音频、
+视频与字幕三条路径互不相干，都由 `rinha.classic.tracks.derive_track_key_iv()` 统一暴露。
+
+### 6.1 音频轨：整机 x86 模拟
+
+`rinha.classic.audio` 把共享库里那段 200289 步的整机例程搬到 Python 里跑：
+
+1. `parse_sinf2()` 取出 `04 10` 的 16 字节 IV、`05000002` 块偏移 +16 的 16 字节
+   种子，以及 +32 起的 320 字节载荷；
+2. `vm_gen.BLOCKS` 按基本块执行 `rinha/classic/vm_gen.py` 里的直写 Python（247 块），内存
+   模型覆盖 vreg 数组、栈帧、40 个 slot、堆和四段镜像；
+3. 在 `rip == 0x5679C7` 处截获写入 RK 数组的那条指令，攒够 88 个字即停；
+4. `decode.decode_rk88()` 把这 88 个字还原成 AES-128 密钥。
+
+### 6.2 RK88 解码
+
+88 个字是 22 组 × 4 字的双副本结构。解码不靠模板，靠结构约束：
+
+1. 找出 11 对“四个分量异或差完全相同”的组，得到 11 个常量差；
+2. 在代表组里找 `g[b][j] ^ g[b][j-1] ^ g[a][j]` 三处一致的边，串成 9 轮链；
+3. 剩下两组即 R0/R10，两种顺序都试；
+4. 用 R1 与 R0 的差解出 DK[0]，再要求 44 字密钥调度完全自洽、11 轮掩码一致。
+
+逐字节的 8×8 GF(2) 矩阵 `M_INV` 有静态常量，也可用 `extract_minv_from_so()`
+从 `.so` 的 rodata 现场重建。
+
+### 6.3 视频轨：d98 代数闭环
+
+1. `video_vm.run_vm()` 跑自定义字节码 VM（13500 条指令，`r54_*` 三张表），把
+   sinf2 载荷压成 320 字节 `d98`；
+2. `d98` 的 80 个字按 `d98_pair_indices()` 两两异或、字节反转、异或 `G_MASK`，
+   得到 44 个字 `X`；
+3. 未知量是逐字节统一的 8×8 矩阵 `E_file`。用 AES 密钥调度在 R0→R1 与 R9→R10
+   两处的 192 个齐次方程做 GF(2) 高斯消元，零空间维数为 1；
+4. 枚举候选，只接受 44 字调度自洽的那一个，于是 `E_file` 与 AES-128 密钥同时确定；
+5. 反向套用 `M_INV`、`M_ROUND`、`PAIR_XOR` 即得完整 88 字 RK88 表。
+
+`d98` 的上游缓冲 `d80` 是与样本无关的固定 384 字节常量，四个不同 sinf2 样本都
+得到逐字节一致的 320 字节 `d98`。
+
+### 6.4 字幕轨（clcp / TT=0x23）：VM #3 直线核
+
+`rinha.classic.text` 与 `rinha.classic.vm3_gen` 对应第三套独立 VM（字幕轨，`TT=0x23`）：
+
+1. `parse_sinf2()` 提取最后一处 `04 10` 作为 16 字节 IV，并从 `05000002` 块（校验类型 `0x23`）取出 16 字节种子与 320 字节载荷；
+2. 参数化 `vm.VM` 加载 7845 词 `vreg` 初值（`r6_text_vm_vreginit.bin`）、三段静态 rodata（`0x10bca0` 字节码表、`0x148680` 跳转表段、`0x267f80` 查找表）以及 64 位全局掩码 `0x7110a8 = 0x9feda765924170e1`；
+3. 按基本块执行 `vm3_gen.BLOCKS`（302 块），在 `0x572018` 处捕获 88 个掩码后的轮密钥字，至 `0x5733a8`（`ecx == 0x5c444bc6`）终止；
+4. `decode.decode_rk88(rk88, M_INV_KR6_TEXT)`（或 `decode_rk88_text()`）按字幕轨专属 4×(8×8) GF(2) 矩阵还原 16 字节 AES-128 密钥。
+
+字幕轨 `clcp` 样本的解密规则为：对每个样本的前 `(len // 16) * 16` 字节独立做 AES-128-CBC 解密，尾部不足 16 字节的残块以及总长小于 16 字节的样本保持明文。
+
+### 6.5 IV 的取法
+
+`tracks.iv_from_sinf2()` 取 sinf2 里**最后一处** `04 10` OCTET STRING，因为嵌套
+结构可能让前面出现误命中。音频 VM 自身用的是第一处 `04 10` 之后的 16 字节种子；
+当 sinf2 只含一处 `04 10` 时两者相同。
+
+## 7. 失败与降级语义
 
 | 情况 | 行为 |
 | --- | --- |
@@ -130,7 +194,7 @@ key[i] = FINAL_LUT[sel][byte_i]   (i = 0..15)
 最后一条是唯一的内置降级路径，用于把预取分段当作普通曲目输入时的容错；它不会
 掩盖设备身份错误，也不会改写输入数据。
 
-## 7. 依赖与兼容性
+## 8. 依赖与兼容性
 
 - 运行期只用标准库：`hashlib`、`struct`、`argparse`、`json`、`zlib`、`os`、`sys`。
 - `aes.py` 是自带实现，不依赖 `cryptography` 或 `pycryptodome`。
