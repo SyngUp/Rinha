@@ -5,7 +5,7 @@
 | 方向 | 内容 |
 | --- | --- |
 | 输入 | contentKey（452 字节内容密钥，或 468 字节预取形式） |
-| 输入 | 源设备身份：`device_id`（8..80 字节）、`key1_salt`（8 字节，KEY1 SHA-1 输入的第 17..24 字节；在 libCoreLSKD.so 中是构建期常量）；可选证书载荷（20 字节） |
+| 输入 | 源设备身份：`device_id`（8..80 字节）；可选证书载荷（20 字节） |
 | 输入 | Classic 轨：`sinf2.der`（`04 10` IV 块 + `05000002` 载荷块） |
 | 产出 | 16 字节 AES-128 密钥、16 字节 IV、`skd://` key URI、选择子 `sel`、是否通过校验 |
 
@@ -40,10 +40,10 @@
 ### 3.2 派生 KEY1
 
 ```text
-KEY1 = SHA1(SEC16 || key1_salt || SHA1(tail1 || cert_part2))[:16]
+KEY1 = SHA1(SEC16 || KEY1_SALT || SHA1(tail1 || cert_part2))[:16]
 ```
 
-其中 `SEC16` 是 16 字节固定常量，`tail1` 来自下一节的 PRF，`cert_part2` 默认取
+其中 `SEC16` 与 `KEY1_SALT`（8 字节，客户端构建期常量）都是固定常量，`tail1` 来自下一节的 PRF，`cert_part2` 默认取
 `DEFAULT_CERT_OID_PART2`（通用客户端证书载荷，不是按设备或按账号生成的值），
 也可以用 `--cert` 从叶证书里解析，或用 `--cert-oid` 直接给出。
 

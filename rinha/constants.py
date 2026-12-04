@@ -9,6 +9,7 @@ __all__ = [
     "IV2B",
     "FAIRPLAY_CERT_OID_DER",
     "DEFAULT_CERT_OID_PART2",
+    "KEY1_SALT",
     "C_MAT",
     "K16",
     "K64",
@@ -31,6 +32,10 @@ FAIRPLAY_CERT_OID_DER = bytes.fromhex("060b2a864886f76364060d0103")
 # FairPlay client certificate extension payload (20 bytes). This is the
 # stock client payload, not a per-device or per-account value.
 DEFAULT_CERT_OID_PART2 = bytes.fromhex("bea547966de641508d0f8a4c85c128202f974769")
+
+# Fixed 8-byte KEY1 salt (bytes 16..23 of the KEY1 SHA-1 input). In the stock
+# client this is a build-time constant, not a per-device value.
+KEY1_SALT = bytes.fromhex("9fb64eb35adb5354")
 
 # Input unmasking constants for the kernel inputs.
 C_MAT = bytes.fromhex("fa1942e2dc4f1dbeff81643079eeae8b")

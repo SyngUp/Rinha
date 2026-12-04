@@ -18,9 +18,9 @@ python3 -m pip install .
 
 ```bash
 rinha prefetch                       # 预取（P000000000）分段使用的 key/IV
-rinha extract <contentKey> -d <device_id> -a <key1_salt>
-rinha extract <contentKey> -d <device_id> -a <key1_salt> --json
-rinha decrypt in.bin out.bin -k <contentKey> -d <device_id> -a <key1_salt>
+rinha extract <contentKey> -d <device_id>
+rinha extract <contentKey> -d <device_id> --json
+rinha decrypt in.bin out.bin -k <contentKey> -d <device_id>
 rinha decrypt in.bin out.bin --prefetch
 rinha classic key sinf2.der --track audio
 rinha classic key sinf2.der --track video --json
@@ -28,8 +28,8 @@ rinha classic key sinf2.der --track text --json
 ```
 
 `<contentKey>` 支持文件路径、base64 或十六进制字符串、JSON 文件，以及用 `-` 表示
-标准输入。设备身份没有内置默认值：`-d` 与 `-a` 描述签发该密钥的设备，缺失时命令
-以 `IdentityError` 失败。`--cert` 接收客户端证书并从中取出 20 字节载荷，
+标准输入。`-d` 指定签发该密钥的设备，缺失时命令以 `IdentityError` 失败；KEY1 salt
+是客户端的构建期常量，不作为参数。`--cert` 接收客户端证书并从中取出 20 字节载荷，
 `--cert-oid` 直接给该载荷，`--key1` 在已知中间密钥时跳过身份派生。
 
 `rinha extract` 的典型输出：
@@ -49,7 +49,7 @@ sel     : 5
 ```python
 from rinha import extract
 
-res = extract(blob, device_id=device_id, key1_salt=key1_salt)
+res = extract(blob, device_id=device_id)
 print(res.key_hex, res.iv_hex, res.kind, res.skd_uri, res.sel, res.verified)
 ```
 
@@ -142,8 +142,7 @@ Classic 支持所需的静态二进制表位于 `rinha/data` 下，全部采用�
 
 | 报错 | 原因 | 处理 |
 | --- | --- | --- |
-| `IdentityError: device identity required` | 缺少 `-d` 或 `-a` | 两个都补齐 |
-| `IdentityError: key1_salt must be 8 bytes` | 长度不对 | 传 16 位十六进制 |
+| `IdentityError: device identity required` | 缺少 `-d` | 传 `-d` |
 | `ContentKeyError` | 魔数或长度不符 | `00 05` 开头，452 或 468 字节 |
 | `UnwrapError` | 结构校验未通过 | 设备身份不匹配，或数据被截断 |
 | 警告 + `verified: False` | 468 字节预取形式无法用该身份解包 | 预期降级为预取常量 |
@@ -164,8 +163,8 @@ python3 -m build          # 在 dist/ 下生成 wheel 与 sdist
 
 ## 隐私
 
-本包不收集任何信息、不打开网络套接字、不写日志，也不内置任何设备身份：两个身份
-值都必须由调用方给出，缺失时抛 `IdentityError`，不会回退到内置值。工具打印的密钥
+本包不收集任何信息、不打开网络套接字、不写日志，也不内置任何设备身份：
+`device_id` 必须由调用方给出，缺失时抛 `IdentityError`。工具打印的密钥
 与 IV 属于敏感信息，请按密钥对待。
 
 ## 许可

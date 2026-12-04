@@ -10,6 +10,7 @@ from . import aes, prf
 from .constants import (
     C_MAT,
     DEFAULT_CERT_OID_PART2,
+    KEY1_SALT,
     FAIRPLAY_CERT_OID_DER,
     IV1,
     IV2A,
@@ -38,22 +39,14 @@ class DeviceIdentity:
     Fields:
       - device_id: device_infos[8] string/bytes (8..80 bytes), fed to the
         two-stage PRF to obtain the 18-byte tail1.
-      - key1_salt: 8-byte salt, bytes 16..23 of the KEY1 SHA-1 input
-        (16 hex characters). In libCoreLSKD.so this is a build-time
-        constant, not a value read from Settings.Secure.ANDROID_ID.
       - cert_part2: 20-byte FairPlay leaf certificate OID
         1.2.840.113635.100.6.13.1.3 payload [1:21].
     """
 
-    key1_salt: bytes
     device_id: bytes
     cert_part2: bytes
 
     def __post_init__(self) -> None:
-        if len(self.key1_salt) != 8:
-            raise IdentityError(
-                f"key1_salt must be 8 bytes (16 hex chars), got {len(self.key1_salt)}"
-            )
         if not 8 <= len(self.device_id) <= 80:
             raise IdentityError(
                 f"device_id must be 8..80 bytes, got {len(self.device_id)}"
@@ -68,22 +61,13 @@ class DeviceIdentity:
         cls,
         *,
         device_id: str | bytes | None = None,
-        key1_salt: str | bytes | None = None,
         cert_part2: str | bytes | None = None,
         cert_path: str | os.PathLike[str] | None = None,
     ) -> "DeviceIdentity":
-        if key1_salt is None or device_id is None:
+        if device_id is None:
             raise IdentityError(
-                "device identity required: pass key1_salt (16 hex chars, 8 bytes) "
-                "and device_id (device_infos[8], 8..80 bytes)"
+                "device identity required: pass device_id (device_infos[8], 8..80 bytes)"
             )
-        if isinstance(key1_salt, str):
-            try:
-                aid = bytes.fromhex(key1_salt.strip())
-            except ValueError as exc:
-                raise IdentityError(f"key1_salt must be valid hex: {exc}") from exc
-        else:
-            aid = bytes(key1_salt)
 
         if isinstance(device_id, str):
             dev = device_id.encode("ascii")
@@ -103,7 +87,7 @@ class DeviceIdentity:
         else:
             oid = DEFAULT_CERT_OID_PART2
 
-        return cls(key1_salt=aid, device_id=dev, cert_part2=oid)
+        return cls(device_id=dev, cert_part2=oid)
 
 
 def extract_cert_oid(source: bytes | bytearray | str | os.PathLike[str]) -> bytes:
@@ -136,7 +120,7 @@ def derive_key1(identity: DeviceIdentity, tail1: bytes | None = None) -> bytes:
     if tail1 is None:
         tail1 = prf.derive_tail1(identity.device_id)
     sha1_1 = hashlib.sha1(tail1 + identity.cert_part2).digest()
-    return hashlib.sha1(SEC16 + identity.key1_salt + sha1_1).digest()[:16]
+    return hashlib.sha1(SEC16 + KEY1_SALT + sha1_1).digest()[:16]
 
 
 @dataclass(frozen=True)
@@ -203,7 +187,7 @@ def unwrap_content_key(
         if not valid_tlv:
             raise UnwrapError(
                 "unwrapped contentKey failed TLV structure check — "
-                "check that device_id, key1_salt, and cert match this contentKey"
+                "check that device_id and cert match this contentKey"
             )
 
     iv = plain[0x3D:0x4D]  # TLV 0x06 (16 B): plaintext AES-128-CBC IV

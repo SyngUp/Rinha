@@ -18,9 +18,9 @@ python3 -m pip install .
 
 ```bash
 rinha prefetch                       # key/IV for prefetch (P000000000) segments
-rinha extract <contentKey> -d <device_id> -a <key1_salt>
-rinha extract <contentKey> -d <device_id> -a <key1_salt> --json
-rinha decrypt in.bin out.bin -k <contentKey> -d <device_id> -a <key1_salt>
+rinha extract <contentKey> -d <device_id>
+rinha extract <contentKey> -d <device_id> --json
+rinha decrypt in.bin out.bin -k <contentKey> -d <device_id>
 rinha decrypt in.bin out.bin --prefetch
 rinha classic key sinf2.der --track audio
 rinha classic key sinf2.der --track video --json
@@ -28,11 +28,11 @@ rinha classic key sinf2.der --track text --json
 ```
 
 `<contentKey>` accepts a file path, a base64 or hex string, a JSON file, or `-`
-for stdin. Device identity is never defaulted: `-d` / `-a` describe the device
-the content key was issued to, and the command fails with `IdentityError` when
-either is missing. `--cert` takes a client certificate and reads the 20-byte
-payload from it; `--cert-oid` takes that payload directly; `--key1` skips the
-identity step when the intermediate key is already known.
+for stdin. `-d` names the device the content key was issued to, and the command
+fails with `IdentityError` when it is missing. The KEY1 salt is a build-time
+constant of the client, so it is not a parameter. `--cert` takes a client
+certificate and reads the 20-byte payload from it; `--cert-oid` takes that payload
+directly; `--key1` skips the identity step when the intermediate key is known.
 
 Typical `rinha extract` output:
 
@@ -51,7 +51,7 @@ sel     : 5
 ```python
 from rinha import extract
 
-res = extract(blob, device_id=device_id, key1_salt=key1_salt)
+res = extract(blob, device_id=device_id)
 print(res.key_hex, res.iv_hex, res.kind, res.skd_uri, res.sel, res.verified)
 ```
 
@@ -150,8 +150,7 @@ or a `--keys-json` file, and picks whichever AES backend is installed.
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `IdentityError: device identity required` | `-d` or `-a` missing | pass both |
-| `IdentityError: key1_salt must be 8 bytes` | wrong length | 16 hex characters |
+| `IdentityError: device identity required` | `-d` missing | pass `-d` |
 | `ContentKeyError` | bad magic or length | `00 05` prefix, 452 or 468 bytes |
 | `UnwrapError` | structure check failed | identity mismatch or truncated input |
 | warning, `verified: False` | 468-byte prefetch form not unwrappable with this identity | expected fallback to the prefetch constants |
@@ -172,8 +171,8 @@ python3 -m build          # writes the wheel and sdist into dist/
 ## Privacy
 
 The package collects nothing, opens no sockets, writes no logs and ships no
-device identity: both identity values must be supplied by the caller, and
-missing values raise `IdentityError` instead of falling back to a built-in one.
+device identity: `-d` / `device_id` must be supplied by the caller, and a missing
+value raises `IdentityError` instead of falling back to a built-in one.
 Keys and IVs printed by the tool are secrets; treat them as such.
 
 ## License

@@ -8,7 +8,7 @@ Usage:
 Input file, output file and --content-key are all required; the script ships
 no default paths and no per-track keys. Derive a track key with rinha first:
 
-    python3 -m rinha extract <contentKey> --key1-salt <hex> -d <device-id>
+    python3 -m rinha extract <contentKey> -d <device-id>
 
 Rules implemented here:
   * every sample is decrypted on its own with AES-128-CBC, using the
