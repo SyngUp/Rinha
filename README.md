@@ -1,20 +1,17 @@
 # rinha
 
-Derive the AES-128-CBC key and IV of a media track from the `contentKey` blob it
-ships with and the identity of the device the key was issued to. Tracks that
-carry a `sinf2.der` instead of a contentKey are covered as well.
-
-- Pure Python, standard library only, no third-party dependencies.
-- No network access, no subprocesses, no logging.
-- Python 3.9 or newer. MIT license.
+FairPlay Streaming / FairPlay Classic decryption tool. It derives the
+AES-128-CBC key and IV of a track directly from the `ckc` field of a
+`https://play.itunes.apple.com/WebObjects/MZPlay.woa/music/fps` response and the identity of the
+device the key was issued to. FairPlay Classic tracks are covered as well, via
+the `sinf2` carried by a
+`https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/subPlaybackDispatch` response.
 
 ## Install
 
 ```bash
 python3 -m pip install .
 ```
-
-A prebuilt wheel and sdist sit in `dist/`; verify them against `dist/SHA256SUMS`.
 
 ## Quick start
 
@@ -95,7 +92,8 @@ Lower level pieces: `ContentKey.parse()`, `DeviceIdentity.load()`,
 
 ## Classic tracks
 
-Older tracks ship a `sinf2.der` instead of a contentKey:
+For audio, video and subtitle tracks encrypted the FairPlay Classic way,
+supply the `sinf2.der` to extract their key and IV:
 
 ```bash
 rinha classic key sinf2.der --track audio
@@ -130,7 +128,7 @@ key, iv, steps = derive_track_key_iv(sinf2_bytes, "audio")
 
 Audio and subtitle tracks run generated straight-line cores of the client VMs;
 video tracks run a bytecode VM and recover the key from the AES key schedule.
-See `docs/ARCHITECTURE.zh-CN.md` for the derivation details.
+See `docs/ARCHITECTURE.md` for the derivation details.
 
 ## Helper scripts
 
@@ -154,25 +152,11 @@ The scripts are not part of the installed package.
 | warning and `verified: False` | 468-byte prefetch form not unwrappable with this identity | expected fallback to the prefetch constants |
 | `ValueError: no 04 10 IV block found in sinf2` | truncated or non-sinf2 input | re-extract the track metadata |
 
-## Build
-
-```bash
-python3 -m pip install build
-python3 -m build
-```
-
 ## Documentation
 
 - `docs/ARCHITECTURE.md` - module map, data flow and derivation details
 - `docs/ARCHITECTURE.zh-CN.md` - Chinese version of the same document
 - `README.zh-CN.md` - Chinese version of this file
-
-## Privacy
-
-The package collects nothing, opens no sockets, writes no logs and ships no
-device identity: `-d` / `device_id` must be supplied by the caller, and a missing
-value raises `IdentityError` instead of falling back to a built-in one. Keys and
-IVs printed by the tool are secrets; treat them as such.
 
 ## License
 
