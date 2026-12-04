@@ -1,19 +1,13 @@
 # rinha
 
-从曲目自带的 `contentKey` 与其签发设备的身份，直接推导出该曲目 AES-128-CBC 的
-密钥与 IV。携带 `sinf2.der` 的 Classic 老轨同样支持。
-
-- 纯 Python，只用标准库，无第三方依赖。
-- 不访问网络、不起子进程、不写日志。
-- 需要 Python 3.9 或更新版本，MIT 许可。
+Fairplay Streaming / Fairplay Classic 解密工具。可从 `https://play.itunes.apple.com/WebObjects/MZPlay.woa/music/fps` 响应体中的 `ckc` 与其签发设备的身份，直接推导出该曲目 AES-128-CBC 的
+密钥与 IV。亦支持通过 `https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/subPlaybackDispatch` 响应体中的 `sinf2` 推导 Fairplay Classic 轨。
 
 ## 安装
 
 ```bash
 python3 -m pip install .
 ```
-
-`dist/` 下有预先构建的 wheel 与 sdist，可用 `dist/SHA256SUMS` 校验。
 
 ## 快速开始
 
@@ -91,7 +85,7 @@ print(res.key_hex, res.iv_hex, res.kind, res.skd_uri, res.sel, res.verified)
 
 ## Classic 轨
 
-老轨不自带 contentKey，而是给一个 `sinf2.der`：
+对使用 Fairplay Classic 方式加密的音频、视频与字幕轨，提供 `sinf2.der` 以提取：
 
 ```bash
 rinha classic key sinf2.der --track audio
@@ -148,24 +142,11 @@ key, iv, steps = derive_track_key_iv(sinf2_bytes, "audio")
 | 警告且 `verified: False` | 468 字节预取形式用当前身份解不开 | 预期回退到预取常量 |
 | `ValueError: no 04 10 IV block found in sinf2` | sinf2 被截断或不是 sinf2 | 重新提取轨元数据 |
 
-## 构建
-
-```bash
-python3 -m pip install build
-python3 -m build
-```
-
 ## 文档
 
 - `docs/ARCHITECTURE.zh-CN.md`：模块划分、数据流与推导细节
 - `docs/ARCHITECTURE.md`：同一份架构文档的英文版
 - `README.md`：本文件对应的英文说明
-
-## 隐私
-
-本包不收集任何信息、不打开网络套接字、不写日志，也不内置任何设备身份：`-d` /
-`device_id` 必须由调用方给出，缺失时抛 `IdentityError`，不会回退到内置值。工具
-打印的密钥与 IV 属于敏感信息，请按密钥对待。
 
 ## 许可
 
