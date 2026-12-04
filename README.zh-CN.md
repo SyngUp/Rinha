@@ -1,12 +1,11 @@
 # rinha
 
-从曲目的 `contentKey` 与签发该密钥的设备身份，推导出曲目使用的 AES-128-CBC
-密钥与 IV。
+从曲目自带的 `contentKey` 与其签发设备的身份，直接推导出该曲目 AES-128-CBC 的
+密钥与 IV。携带 `sinf2.der` 的 Classic 老轨同样支持。
 
-- 纯 Python，无第三方依赖，不访问网络，不调用外部进程（可选的 `tools/decrypt*.py`
-  辅助脚本是唯一例外）。
-- 需要 Python 3.9 或更新版本。
-- 采用 MIT 许可。
+- 纯 Python，只用标准库，无第三方依赖。
+- 不访问网络、不起子进程、不写日志。
+- 需要 Python 3.9 或更新版本，MIT 许可。
 
 ## 安装
 
@@ -14,25 +13,44 @@
 python3 -m pip install .
 ```
 
-## 用法
+`dist/` 下有预先构建的 wheel 与 sdist，可用 `dist/SHA256SUMS` 校验。
+
+## 快速开始
 
 ```bash
-rinha prefetch                       # 预取（P000000000）分段使用的 key/IV
-rinha extract <contentKey> -d <device_id>
-rinha extract <contentKey> -d <device_id> --json
-rinha decrypt in.bin out.bin -k <contentKey> -d <device_id>
-rinha decrypt in.bin out.bin --prefetch
+rinha prefetch                            # 预取分段的 key/IV
+rinha extract key.ck -d <device_id>       # 单曲 key 与 IV
+rinha extract key.ck -d <device_id> --json
+rinha decrypt in.bin out.bin -k key.ck -d <device_id>
 rinha classic key sinf2.der --track audio
-rinha classic key sinf2.der --track video --json
-rinha classic key sinf2.der --track text --json
 ```
 
-`<contentKey>` 支持文件路径、base64 或十六进制字符串、JSON 文件，以及用 `-` 表示
-标准输入。`-d` 指定签发该密钥的设备，缺失时命令以 `IdentityError` 失败；KEY1 salt
-是客户端的构建期常量，不作为参数。`--cert` 接收客户端证书并从中取出 20 字节载荷，
-`--cert-oid` 直接给该载荷，`--key1` 在已知中间密钥时跳过身份派生。
+## 命令
 
-`rinha extract` 的典型输出：
+| 命令 | 作用 |
+| --- | --- |
+| `rinha extract` | 解析 contentKey、解包并输出 AES-128 密钥与 IV |
+| `rinha prefetch` | 输出预取分段使用的内置 key/IV |
+| `rinha decrypt` | 用推导出的 key/IV 解密 16 字节对齐的样本 |
+| `rinha classic key` | 从 `sinf2.der` 或 dispatch plist 推导 key/IV |
+
+### `rinha extract <contentKey>`
+
+| 参数 | 含义 |
+| --- | --- |
+| `-d`、`--device-id` | 源设备的 `device_infos[8]` 串（8..80 字节），必填 |
+| `--cert` | 客户端证书（DER），从中读取 20 字节扩展载荷 |
+| `--cert-oid` | 直接给出该 20 字节载荷的十六进制，优先于 `--cert` |
+| `--key1` | 16 字节十六进制 KEY1，完全跳过身份推导 |
+| `--no-strict` | 跳过解包后的 TLV 结构校验 |
+| `--json` | 输出 JSON |
+
+`<contentKey>` 支持文件路径、base64 或十六进制字符串、键位于 `data.contentKey`
+的 JSON 文件，以及用 `-` 表示标准输入。
+
+KEY1 salt 是客户端的构建期常量，不作为参数：只需要设备 id，可选再给证书载荷。
+
+### 输出
 
 ```text
 kind    : content
@@ -40,9 +58,13 @@ key     : <32 位十六进制>
 iv      : <32 位十六进制>
 variant : compact
 verified: True
-skd_uri : skd://itunes.apple.com/<商店 id>/<曲目>
+skd_uri : skd://<host>/<store id>/<track>
 sel     : 5
 ```
+
+`kind` 为 `content` 表示常规 452 字节密钥，为 `prefetch` 表示 468 字节预取形式。
+`verified: False` 表示用当前身份无法解包，已回退到内置预取常量，并在 stderr
+打印警告。
 
 ## Python 调用
 
@@ -53,46 +75,23 @@ res = extract(blob, device_id=device_id)
 print(res.key_hex, res.iv_hex, res.kind, res.skd_uri, res.sel, res.verified)
 ```
 
-`extract()` 返回 `KeyResult`，字段包括 `key`、`iv`、`kind`（`content` 或
-`prefetch`）、`skd_uri`、`sel`、`variant`、`verified`，并提供 `key_hex`、
-`iv_hex`、`to_dict()` 辅助方法。
+| 字段 | 含义 |
+| --- | --- |
+| `key`、`key_hex` | 16 字节 AES-128 密钥及其十六进制 |
+| `iv`、`iv_hex` | 16 字节 CBC IV 及其十六进制 |
+| `kind` | `content` 或 `prefetch` |
+| `skd_uri` | 载荷携带的 key URI |
+| `sel` | 整数核给出的选择子，预取结果为 `None` |
+| `variant` | contentKey 的封装变体 |
+| `verified` | 解包与结构校验是否通过 |
+| `to_dict()` | 上述字段组成的字典 |
 
-## 目录结构
+更底层的接口：`ContentKey.parse()`、`DeviceIdentity.load()`、`derive_key1()`、
+`unwrap_content_key()`、`extract_cert_oid()`、`prefetch_key_iv()`。
 
-```text
-rinha/contentkey.py    contentKey 解析与长度校验
-rinha/prf.py           两阶段设备身份 PRF
-rinha/unwrap.py        身份校验、KEY1 派生、密钥解包
-rinha/kernel.py        整数核：解包材料 -> AES 密钥
-rinha/constants.py     固定常量与选择子字节映射表
-rinha/aes.py           纯 Python AES-128
-rinha/extract.py       流程编排与 KeyResult
-rinha/cli.py           命令行入口
-rinha/classic/         Classic（sinf/sinf2）轨密钥推导
-rinha/data/tables.zlib 核使用的压缩查找表
-rinha/data/r5_*        音频 VM 的 x86 指令 IR 与数据镜像
-rinha/data/r54_*       视频 VM 的字节码、rodata 与寄存器初值
-rinha/data/r6_text_*   字幕轨 VM #3 的 rodata 表与寄存器初值
-tools/decrypt.py       独立的 fMP4 SAMPLE-AES 样本解密器
-tools/decrypt_classic.py  独立的 Classic 轨解密器
-```
+## Classic 轨
 
-`tools/decrypt.py` 用于解密采用 SAMPLE-AES / cbcs 的分片 MP4：按样本解密完整的
-16 字节块，样本末尾不足 16 字节的残块保持明文，并把 `enca` 改写为 `alac`。
-它通过 `--content-key` 接收已派生的 32 位十六进制 AES 密钥，运行需要 `openssl`
-在 `PATH` 中。
-
-`tools/decrypt_classic.py` 面向 Classic 轨：音频每个样本做一次 AES-128-CBC，
-视频从样本偏移 16 起每 512 字节解密 32 字节，解密后把 `enca`/`encv`/`sinf`
-改名为 `mp4a`/`avc1`/`free`。密钥由 `--audio-key`/`--audio-iv`（以及视频对）
-或 `--keys-json` 给出，AES 后端按已安装的库自动选择。
-
-## Classic 曲目
-
-较老的曲目不提供 `contentKey`，而是附带一个 `sinf2.der`。`rinha classic key`
-接受 `sinf2.der` 文件路径、base64/hex 文本（容忍空白、换行、URL-safe `-_` 与
-`base64:` 前缀）或 `-`（从 stdin 读取原始 DER 或 base64/hex），并将其还原成曲目的
-AES-128 密钥与 IV：
+老轨不自带 contentKey，而是给一个 `sinf2.der`：
 
 ```bash
 rinha classic key sinf2.der --track audio
@@ -100,13 +99,12 @@ rinha classic key sinf2.der --track video --json
 rinha classic key sinf2.der --track text --json
 rinha classic key "$SINF2_B64" --track text
 echo "$SINF2_B64" | rinha classic key - --track text
-也可以直接传入 `subPlaybackDispatch` plist（每首歌的分发文档，XML 或二进制均可）：
-一次推导其中所有 asset、所有轨道的 key 与 IV，`--track` 可缩小范围。
-
-```bash
-rinha classic key subPlaybackDispatch.xml
-rinha classic key subPlaybackDispatch.xml --track text --json
 ```
+
+`--track` 取 `audio`、`video`、`text`（别名 `subtitle`、`clcp`）。输入可以是文件
+路径、base64 或十六进制字符串、标准输入，或 `subPlaybackDispatch` plist（XML
+或二进制）。给 plist 时一次推导其中所有 asset 与轨道；`-j/--jobs` 用多进程并行，
+`--progress` 在 stderr 打印逐轨进度。
 
 ```json
 {"songs": [{"songId": 1270807605,
@@ -116,10 +114,8 @@ rinha classic key subPlaybackDispatch.xml --track text --json
                                    {"id": 3, "track": "text",  "key": "...", "iv": "..."}]}]}]}
 ```
 
-轨道 id 映射为 1 = 视频、2 = 音频、3 = 字幕；无法推导的条目会以 `error`
-字段代替 `key`/`iv`。
-
-```
+轨道 id 对应关系为 1 = 视频、2 = 音频、3 = 字幕。推导失败的条目用 `error` 字段
+代替 `key` 与 `iv`。
 
 ```python
 from rinha.classic import derive_track_key_iv
@@ -127,46 +123,51 @@ from rinha.classic import derive_track_key_iv
 key, iv, steps = derive_track_key_iv(sinf2_bytes, "audio")
 ```
 
-音频轨走整机 x86 模拟：把 sinf2 的 `05000002` 块展开成 88 个轮密钥字，再把
-这些字解码回 AES-128 密钥。视频轨走字节码 VM：先得到 320 字节 `d98` 缓冲，
-再用 AES 密钥调度在轮边界上的约束反解未知的 8x8 GF(2) 字节矩阵，最后从重建
-出的轮密钥读出密钥。字幕轨（`--track text`，别名 `subtitle`/`clcp`，轨类型
-`0x23`）运行纯 Python 的 VM #3 直线核捕获 88 个轮密钥字，并用 `M_INV_KR6_TEXT`
-解码出 AES-128 密钥（样本仅前 `(len // 16) * 16` 字节经 AES-128-CBC 加密，
-尾部残块与不足 16 字节的样本保持明文）。三条路径的 IV 均取自 sinf2 里的
-`04 10` OCTET STRING。
+音频与字幕轨执行客户端 VM 的直写直线核，视频轨执行字节码 VM 并从 AES 密钥调度
+反解密钥。推导细节见 `docs/ARCHITECTURE.zh-CN.md`。
 
-Classic 支持所需的静态二进制表位于 `rinha/data` 下，全部采用惰性导入，
-`import rinha` 与 `import rinha.classic` 仍然很轻。
-## 常见报错
+## 辅助脚本
+
+| 脚本 | 作用 |
+| --- | --- |
+| `tools/decrypt.py` | 解密使用 SAMPLE-AES/cbcs 的分片 MP4；需要 `--content-key` 与 PATH 上的 `openssl` |
+| `tools/decrypt_classic.py` | 用 `--audio-key`/`--audio-iv`、视频对或 `--keys-json` 解密 Classic 轨文件 |
+| `tools/bench_classic.py` | 音频与字幕 VM 推导的性能测试 |
+| `tools/bench_dispatch.py` | dispatch 推导的性能测试与一致性对照 |
+| `tools/verify_classic_text.py` | 用参考文件校验解密后的字幕轨 |
+
+这些脚本不随包安装。
+
+## 常见错误
 
 | 报错 | 原因 | 处理 |
 | --- | --- | --- |
-| `IdentityError: device identity required` | 缺少 `-d` | 传 `-d` |
-| `ContentKeyError` | 魔数或长度不符 | `00 05` 开头，452 或 468 字节 |
-| `UnwrapError` | 结构校验未通过 | 设备身份不匹配，或数据被截断 |
-| 警告 + `verified: False` | 468 字节预取形式无法用该身份解包 | 预期降级为预取常量 |
-| `ValueError: no 04 10 IV block found in sinf2` | sinf2.der 被截断或不是 sinf2 | 重新提取曲目元数据 |
+| `IdentityError: device identity required` | 没给 `-d` | 传 `-d` |
+| `ContentKeyError` | 魔数或长度不对 | `00 05` 前缀，452 或 468 字节 |
+| `UnwrapError` | 结构校验失败 | 身份不匹配或输入被截断 |
+| 警告且 `verified: False` | 468 字节预取形式用当前身份解不开 | 预期回退到预取常量 |
+| `ValueError: no 04 10 IV block found in sinf2` | sinf2 被截断或不是 sinf2 | 重新提取轨元数据 |
 
 ## 构建
 
 ```bash
 python3 -m pip install build
-python3 -m build          # 在 dist/ 下生成 wheel 与 sdist
+python3 -m build
 ```
 
-## 中文文档
+## 文档
 
-- `docs/ARCHITECTURE.zh-CN.md`：模块划分与数据流
-
-英文说明见 `README.md`。
+- `docs/ARCHITECTURE.zh-CN.md`：模块划分、数据流与推导细节
+- `docs/ARCHITECTURE.md`：同一份架构文档的英文版
+- `README.md`：本文件对应的英文说明
 
 ## 隐私
 
-本包不收集任何信息、不打开网络套接字、不写日志，也不内置任何设备身份：
-`device_id` 必须由调用方给出，缺失时抛 `IdentityError`。工具打印的密钥
-与 IV 属于敏感信息，请按密钥对待。
+本包不收集任何信息、不打开网络套接字、不写日志，也不内置任何设备身份：`-d` /
+`device_id` 必须由调用方给出，缺失时抛 `IdentityError`，不会回退到内置值。工具
+打印的密钥与 IV 属于敏感信息，请按密钥对待。
 
 ## 许可
 
 MIT，见 `LICENSE`。
+

@@ -13,7 +13,7 @@ from .errors import ContentKeyError, IdentityError, RinhaError, UnwrapError
 from .extract import KeyResult, extract, prefetch_key_iv
 from .unwrap import DeviceIdentity, UnwrappedContentKey, derive_key1, extract_cert_oid, unwrap_content_key
 
-__version__ = "1.2.0"
+__version__ = "1.5.0"
 
 __all__ = [
     "__version__",

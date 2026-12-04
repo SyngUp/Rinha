@@ -1,12 +1,12 @@
 # rinha
 
-Derive the AES-128-CBC key and IV of a track from its `contentKey` blob and the
-identity of the device the key was issued to.
+Derive the AES-128-CBC key and IV of a media track from the `contentKey` blob it
+ships with and the identity of the device the key was issued to. Tracks that
+carry a `sinf2.der` instead of a contentKey are covered as well.
 
-- Pure Python, no third-party dependencies, no network access, no subprocesses
-  (the optional `tools/decrypt*.py` helpers are the only exception).
-- Python 3.9 or newer.
-- MIT licensed.
+- Pure Python, standard library only, no third-party dependencies.
+- No network access, no subprocesses, no logging.
+- Python 3.9 or newer. MIT license.
 
 ## Install
 
@@ -14,27 +14,45 @@ identity of the device the key was issued to.
 python3 -m pip install .
 ```
 
-## Usage
+A prebuilt wheel and sdist sit in `dist/`; verify them against `dist/SHA256SUMS`.
+
+## Quick start
 
 ```bash
-rinha prefetch                       # key/IV for prefetch (P000000000) segments
-rinha extract <contentKey> -d <device_id>
-rinha extract <contentKey> -d <device_id> --json
-rinha decrypt in.bin out.bin -k <contentKey> -d <device_id>
-rinha decrypt in.bin out.bin --prefetch
+rinha prefetch                            # key/IV of the prefetch segments
+rinha extract key.ck -d <device_id>       # per-track key and IV
+rinha extract key.ck -d <device_id> --json
+rinha decrypt in.bin out.bin -k key.ck -d <device_id>
 rinha classic key sinf2.der --track audio
-rinha classic key sinf2.der --track video --json
-rinha classic key sinf2.der --track text --json
 ```
 
-`<contentKey>` accepts a file path, a base64 or hex string, a JSON file, or `-`
-for stdin. `-d` names the device the content key was issued to, and the command
-fails with `IdentityError` when it is missing. The KEY1 salt is a build-time
-constant of the client, so it is not a parameter. `--cert` takes a client
-certificate and reads the 20-byte payload from it; `--cert-oid` takes that payload
-directly; `--key1` skips the identity step when the intermediate key is known.
+## Commands
 
-Typical `rinha extract` output:
+| Command | Purpose |
+| --- | --- |
+| `rinha extract` | parse a contentKey, unwrap it, print the AES-128 key and IV |
+| `rinha prefetch` | print the built-in key and IV used by prefetch segments |
+| `rinha decrypt` | decrypt a 16-byte aligned sample with the derived key and IV |
+| `rinha classic key` | derive key and IV from a `sinf2.der` or a dispatch plist |
+
+### `rinha extract <contentKey>`
+
+| Option | Meaning |
+| --- | --- |
+| `-d`, `--device-id` | `device_infos[8]` string of the source device (8..80 bytes), required |
+| `--cert` | client certificate (DER); the 20-byte extension payload is read from it |
+| `--cert-oid` | that 20-byte payload as hex, overrides `--cert` |
+| `--key1` | 16-byte hex KEY1, skips the identity step entirely |
+| `--no-strict` | skip the TLV structure check on the unwrapped payload |
+| `--json` | JSON output |
+
+`<contentKey>` accepts a file path, a base64 or hex string, a JSON file that
+carries the key under `data.contentKey`, or `-` for stdin.
+
+The KEY1 salt is a build-time constant of the client, so it is not an option:
+only the device id, and optionally the certificate payload, is needed.
+
+### Output
 
 ```text
 kind    : content
@@ -42,9 +60,14 @@ key     : <32 hex characters>
 iv      : <32 hex characters>
 variant : compact
 verified: True
-skd_uri : skd://itunes.apple.com/<store id>/<track>
+skd_uri : skd://<host>/<store id>/<track>
 sel     : 5
 ```
+
+`kind` is `content` for a normal 452-byte key and `prefetch` for the 468-byte
+prefetch form. `verified: False` means the payload could not be unwrapped with
+the supplied identity and the built-in prefetch constants were returned instead;
+a warning is printed to stderr.
 
 ## Python API
 
@@ -55,16 +78,24 @@ res = extract(blob, device_id=device_id)
 print(res.key_hex, res.iv_hex, res.kind, res.skd_uri, res.sel, res.verified)
 ```
 
-`extract()` returns a `KeyResult` with `key`, `iv`, `kind` (`content` or
-`prefetch`), `skd_uri`, `sel`, `variant` and `verified`, plus the `key_hex`,
-`iv_hex` and `to_dict()` helpers.
+| Field | Meaning |
+| --- | --- |
+| `key`, `key_hex` | 16-byte AES-128 key and its hex form |
+| `iv`, `iv_hex` | 16-byte CBC IV and its hex form |
+| `kind` | `content` or `prefetch` |
+| `skd_uri` | key URI carried by the payload |
+| `sel` | selector returned by the integer kernel, `None` for prefetch |
+| `variant` | wrapper variant of the contentKey |
+| `verified` | whether unwrapping and the structure checks passed |
+| `to_dict()` | all of the above as a dict |
+
+Lower level pieces: `ContentKey.parse()`, `DeviceIdentity.load()`,
+`derive_key1()`, `unwrap_content_key()`, `extract_cert_oid()` and
+`prefetch_key_iv()`.
 
 ## Classic tracks
 
-Older tracks ship a `sinf2.der` instead of a `contentKey`. `rinha classic key`
-accepts a `sinf2.der` file path, a base64/hex string (with optional `base64:`
-prefix, whitespace, or URL-safe alphabet), or `-` to read raw DER or base64/hex
-from stdin, and derives the track's AES-128 key and IV:
+Older tracks ship a `sinf2.der` instead of a contentKey:
 
 ```bash
 rinha classic key sinf2.der --track audio
@@ -72,14 +103,13 @@ rinha classic key sinf2.der --track video --json
 rinha classic key sinf2.der --track text --json
 rinha classic key "$SINF2_B64" --track text
 echo "$SINF2_B64" | rinha classic key - --track text
-A `subPlaybackDispatch` plist (the per-song dispatch document, XML or binary)
-is accepted as well: every asset and every track it lists is derived in one
-run, and `--track` narrows the selection.
-
-```bash
-rinha classic key subPlaybackDispatch.xml
-rinha classic key subPlaybackDispatch.xml --track text --json
 ```
+
+`--track` takes `audio`, `video` or `text` (aliases `subtitle` and `clcp`). The
+input can be a file path, a base64 or hex string, stdin, or a
+`subPlaybackDispatch` plist in XML or binary form. With a plist every asset and
+track it lists is derived in one run; `-j/--jobs` parallelises the work with
+worker processes and `--progress` reports per-track progress on stderr.
 
 ```json
 {"songs": [{"songId": 1270807605,
@@ -89,10 +119,8 @@ rinha classic key subPlaybackDispatch.xml --track text --json
                                    {"id": 3, "track": "text",  "key": "...", "iv": "..."}]}]}]}
 ```
 
-Track ids map as 1 = video, 2 = audio, 3 = text. An entry that cannot be
-derived carries an `error` field instead of `key`/`iv`.
-
-```
+Track ids map as 1 = video, 2 = audio, 3 = text. An entry that cannot be derived
+carries an `error` field instead of `key` and `iv`.
 
 ```python
 from rinha.classic import derive_track_key_iv
@@ -100,81 +128,53 @@ from rinha.classic import derive_track_key_iv
 key, iv, steps = derive_track_key_iv(sinf2_bytes, "audio")
 ```
 
-The audio path emulates the whole-machine x86 routine that expands the
-`05000002` block of sinf2 into 88 round-key words, then decodes those words
-back into the AES-128 key. The video path runs the bytecode VM that produces a
-320-byte `d98` buffer, recovers the unknown 8x8 GF(2) byte matrix from the AES
-key-schedule boundary conditions, and reads the key out of the reconstructed
-round keys. The text/subtitle path (`--track text`, aliases `subtitle`/
-`clcp`, track type `0x23`) runs the generated straight-line core of VM #3
-to capture 88 round-key words and decodes them with `M_INV_KR6_TEXT` (only
-full 16-byte blocks per sample are AES-128-CBC encrypted; trailing bytes and
-samples shorter than 16 bytes remain plaintext). All three paths take the IV
-from the `04 10` OCTET STRING in sinf2.
+Audio and subtitle tracks run generated straight-line cores of the client VMs;
+video tracks run a bytecode VM and recover the key from the AES key schedule.
+See `docs/ARCHITECTURE.zh-CN.md` for the derivation details.
 
-Classic support uses static binary tables under `rinha/data` and is imported
-lazily, so `import rinha` and `import rinha.classic` stay light.
-## Layout
+## Helper scripts
 
-```text
-rinha/contentkey.py    contentKey parsing and size checks
-rinha/prf.py           two-stage device-identity PRF
-rinha/unwrap.py        identity validation, KEY1 derivation, key unwrapping
-rinha/kernel.py        integer kernel: unwrapped material -> AES key
-rinha/constants.py     fixed constants and the selector byte map
-rinha/aes.py           pure Python AES-128
-rinha/extract.py       orchestration and KeyResult
-rinha/cli.py           command line interface
-rinha/classic/         Classic (sinf/sinf2) track key derivation
-rinha/data/tables.zlib packed lookup tables used by the kernel
-rinha/data/r5_*        x86 instruction IR and data image for the audio VM
-rinha/data/r54_*       bytecode, rodata and register init for the video VM
-rinha/data/r6_text_*   rodata tables and register init for the text/subtitle VM #3
-tools/decrypt.py       standalone fMP4 SAMPLE-AES sample decryptor
-tools/decrypt_classic.py  standalone Classic track decryptor
-```
+| Script | Purpose |
+| --- | --- |
+| `tools/decrypt.py` | decrypt a fragmented MP4 whose samples use SAMPLE-AES/cbcs; needs `--content-key` and `openssl` on `PATH` |
+| `tools/decrypt_classic.py` | decrypt a Classic track file with `--audio-key`/`--audio-iv`, the video pair, or `--keys-json` |
+| `tools/bench_classic.py` | benchmark audio and text VM derivation |
+| `tools/bench_dispatch.py` | benchmark and cross-check dispatch derivation |
+| `tools/verify_classic_text.py` | verify a decrypted subtitle track against a reference file |
 
-`tools/decrypt.py` decrypts a fragmented MP4 whose samples use SAMPLE-AES /
-cbcs: every whole 16-byte block is decrypted per sample, a trailing partial
-block stays plaintext, and the `enca` sample entry is rewritten to `alac`.
-The script takes the derived 32-hex AES key via `--content-key` and needs
-`openssl` on `PATH`.
-
-`tools/decrypt_classic.py` does the same for Classic tracks: every audio
-sample is one AES-128-CBC run, video samples decrypt 32 bytes out of every
-512-byte stride starting at offset 16, and `enca`/`encv`/`sinf` are renamed to
-`mp4a`/`avc1`/`free`. It takes `--audio-key`/`--audio-iv` (plus the video pair)
-or a `--keys-json` file, and picks whichever AES backend is installed.
+The scripts are not part of the installed package.
 
 ## Errors
 
 | Message | Cause | Fix |
 | --- | --- | --- |
-| `IdentityError: device identity required` | `-d` missing | pass `-d` |
+| `IdentityError: device identity required` | no `-d` | pass `-d` |
 | `ContentKeyError` | bad magic or length | `00 05` prefix, 452 or 468 bytes |
-| `UnwrapError` | structure check failed | identity mismatch or truncated input |
-| warning, `verified: False` | 468-byte prefetch form not unwrappable with this identity | expected fallback to the prefetch constants |
-| `ValueError: no 04 10 IV block found in sinf2` | sinf2.der is truncated or not a sinf2 file | re-extract the track metadata |
+| `UnwrapError` | structure check failed | wrong identity or truncated input |
+| warning and `verified: False` | 468-byte prefetch form not unwrappable with this identity | expected fallback to the prefetch constants |
+| `ValueError: no 04 10 IV block found in sinf2` | truncated or non-sinf2 input | re-extract the track metadata |
 
 ## Build
 
 ```bash
 python3 -m pip install build
-python3 -m build          # writes the wheel and sdist into dist/
+python3 -m build
 ```
 
 ## Documentation
 
-- `docs/ARCHITECTURE.zh-CN.md` - module map and data flow (Chinese)
-- `README.zh-CN.md` - Chinese translation of this file
+- `docs/ARCHITECTURE.md` - module map, data flow and derivation details
+- `docs/ARCHITECTURE.zh-CN.md` - Chinese version of the same document
+- `README.zh-CN.md` - Chinese version of this file
 
 ## Privacy
 
 The package collects nothing, opens no sockets, writes no logs and ships no
 device identity: `-d` / `device_id` must be supplied by the caller, and a missing
-value raises `IdentityError` instead of falling back to a built-in one.
-Keys and IVs printed by the tool are secrets; treat them as such.
+value raises `IdentityError` instead of falling back to a built-in one. Keys and
+IVs printed by the tool are secrets; treat them as such.
 
 ## License
 
 MIT. See `LICENSE`.
+
