@@ -1,7 +1,7 @@
 # rinha
 
-Fairplay Streaming / Fairplay Classic 解密工具。可从 `https://play.itunes.apple.com/WebObjects/MZPlay.woa/music/fps` 响应体中的 `ckc` 与其签发设备的身份，直接推导出该曲目 AES-128-CBC 的
-密钥与 IV。亦支持通过 `https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/subPlaybackDispatch` 响应体中的 `sinf2` 推导 Fairplay Classic 轨。
+FairPlay Streaming / FairPlay Classic 解密工具。可从 `https://play.itunes.apple.com/WebObjects/MZPlay.woa/music/fps` 响应体中的 `ckc` 与其签发设备的身份，直接推导出该曲目 AES-128-CBC 的
+密钥与 IV。亦支持通过 `https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/subPlaybackDispatch` 响应体中的 `sinf2` 推导 FairPlay Classic 轨。
 
 ## 安装
 
@@ -85,7 +85,7 @@ print(res.key_hex, res.iv_hex, res.kind, res.skd_uri, res.sel, res.verified)
 
 ## Classic 轨
 
-对使用 Fairplay Classic 方式加密的音频、视频与字幕轨，提供 `sinf2.der` 以提取：
+对使用 FairPlay Classic 方式加密的音频、视频与字幕轨，提供 `sinf2.der` 以提取：
 
 ```bash
 rinha classic key sinf2.der --track audio
