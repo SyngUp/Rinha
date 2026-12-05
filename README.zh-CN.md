@@ -3,6 +3,8 @@
 FairPlay Streaming / FairPlay Classic 解密工具。可从 `https://play.itunes.apple.com/WebObjects/MZPlay.woa/music/fps` 响应体中的 `ckc` 与其签发设备的身份，直接推导出该曲目 AES-128-CBC 的
 密钥与 IV。亦支持通过 `https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/subPlaybackDispatch` 响应体中的 `sinf2` 推导 FairPlay Classic 轨。
 
+项目名来自 [Kaya Rinha (賀陽燐羽)](https://bangumi.tv/character/168342)
+
 ## 安装
 
 ```bash
