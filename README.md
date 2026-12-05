@@ -7,6 +7,8 @@ device the key was issued to. FairPlay Classic tracks are covered as well, via
 the `sinf2` carried by a
 `https://play.itunes.apple.com/WebObjects/MZPlay.woa/wa/subPlaybackDispatch` response.
 
+The project name comes from [Kaya Rinha (賀陽燐羽)](https://bangumi.tv/character/168342)
+
 ## Install
 
 ```bash
