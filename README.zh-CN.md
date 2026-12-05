@@ -122,18 +122,6 @@ key, iv, steps = derive_track_key_iv(sinf2_bytes, "audio")
 音频与字幕轨执行客户端 VM 的直写直线核，视频轨执行字节码 VM 并从 AES 密钥调度
 反解密钥。推导细节见 `docs/ARCHITECTURE.zh-CN.md`。
 
-## 辅助脚本
-
-| 脚本 | 作用 |
-| --- | --- |
-| `tools/decrypt.py` | 解密使用 SAMPLE-AES/cbcs 的分片 MP4；需要 `--content-key` 与 PATH 上的 `openssl` |
-| `tools/decrypt_classic.py` | 用 `--audio-key`/`--audio-iv`、视频对或 `--keys-json` 解密 Classic 轨文件 |
-| `tools/bench_classic.py` | 音频与字幕 VM 推导的性能测试 |
-| `tools/bench_dispatch.py` | dispatch 推导的性能测试与一致性对照 |
-| `tools/verify_classic_text.py` | 用参考文件校验解密后的字幕轨 |
-
-这些脚本不随包安装。
-
 ## 常见错误
 
 | 报错 | 原因 | 处理 |

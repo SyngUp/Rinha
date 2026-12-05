@@ -132,18 +132,6 @@ Audio and subtitle tracks run generated straight-line cores of the client VMs;
 video tracks run a bytecode VM and recover the key from the AES key schedule.
 See `docs/ARCHITECTURE.md` for the derivation details.
 
-## Helper scripts
-
-| Script | Purpose |
-| --- | --- |
-| `tools/decrypt.py` | decrypt a fragmented MP4 whose samples use SAMPLE-AES/cbcs; needs `--content-key` and `openssl` on `PATH` |
-| `tools/decrypt_classic.py` | decrypt a Classic track file with `--audio-key`/`--audio-iv`, the video pair, or `--keys-json` |
-| `tools/bench_classic.py` | benchmark audio and text VM derivation |
-| `tools/bench_dispatch.py` | benchmark and cross-check dispatch derivation |
-| `tools/verify_classic_text.py` | verify a decrypted subtitle track against a reference file |
-
-The scripts are not part of the installed package.
-
 ## Errors
 
 | Message | Cause | Fix |

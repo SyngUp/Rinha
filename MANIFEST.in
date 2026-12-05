@@ -6,3 +6,6 @@ recursive-include docs *.md
 recursive-include rinha/data *
 include tools/decrypt.py
 include tools/decrypt_classic.py
+include tools/fetch_key.py
+include tools/README.md
+include tools/README.zh-CN.md
